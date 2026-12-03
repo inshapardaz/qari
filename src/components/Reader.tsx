@@ -557,6 +557,8 @@ function extractContentNodeText(node: ContentNode): string {
         .join('');
     case 'opaque':
       return node.rawContent;
+    case 'page-break':
+      return '';
   }
 }
 
@@ -749,6 +751,12 @@ function contentNodeToHtml(node: ContentNode): string {
     }
     case 'opaque':
       return node.rawContent;
+    case 'page-break':
+      // Invisible, zero-size, non-flow-affecting marker — per EPUB3/ARIA
+      // (`epub:type="pagebreak"` / `role="doc-pagebreak"`), it must not add
+      // height here or it would throw off the column-measurement this HTML
+      // feeds (see the matching case in ContentNodeRenderer).
+      return `<span aria-hidden="true" role="doc-pagebreak" aria-label="${node.pageNumber}" data-page-number="${node.pageNumber}" style="display:inline-block;width:0;height:0;overflow:hidden"></span>`;
   }
 }
 
@@ -1006,6 +1014,19 @@ const ContentNodeRenderer: React.FC<{ node: ContentNode; onImageClick?: (src: st
     }
     case 'opaque':
       return <div dangerouslySetInnerHTML={{ __html: node.rawContent }} />;
+    case 'page-break':
+      // Invisible, zero-size, non-flow-affecting marker — see the matching
+      // case in contentNodeToHtml for why it must not add height or force a
+      // break (no `break-before`/`break-after`), only carry page identity.
+      return (
+        <span
+          aria-hidden="true"
+          role="doc-pagebreak"
+          aria-label={String(node.pageNumber)}
+          data-page-number={node.pageNumber}
+          style={{ display: 'inline-block', width: 0, height: 0, overflow: 'hidden' }}
+        />
+      );
     default:
       return null;
   }

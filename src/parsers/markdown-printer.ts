@@ -76,6 +76,8 @@ function renderContentNode(node: ContentNode): string {
       return renderList(node);
     case 'opaque':
       return renderOpaque(node);
+    case 'page-break':
+      return '::pagebreak';
     default:
       return '';
   }

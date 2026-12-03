@@ -36,7 +36,8 @@ export type ContentNode =
   | CodeBlockNode
   | ListNode
   | OpaqueNode // For unsupported EPUB elements
-  | PdfPageNode;
+  | PdfPageNode
+  | PageBreakNode;
 
 export interface ParagraphNode {
   type: 'paragraph';
@@ -91,6 +92,24 @@ export interface PdfPageNode {
   height: number; // raster (or, while pending, estimated) height in px
   /** True until this page's raster has actually been rendered. */
   pending?: boolean;
+}
+
+/**
+ * A `::pagebreak` marker (the markdown dialect produced by the likhari
+ * editor — see docs/markdown-dialect.md in that repo). Per the EPUB3/ARIA
+ * convention for a page break that has no visible presence and must not
+ * interrupt reflow (`epub:type="pagebreak"` / `role="doc-pagebreak"`), this
+ * carries only a page identity for assistive tech and page-list purposes —
+ * renderers must not give it any height or force a layout break.
+ * `pageNumber` is assigned sequentially across the whole book as markers are
+ * parsed (parsing happens once, over the whole document, before chapters are
+ * split out — see `MarkdownParserImpl.parse`), so it matches the numbering a
+ * consumer like the api's EPUB export would also produce from the same
+ * `::pagebreak` markers.
+ */
+export interface PageBreakNode {
+  type: 'page-break';
+  pageNumber: number;
 }
 
 export type InlineNode =

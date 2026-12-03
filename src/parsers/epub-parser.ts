@@ -56,8 +56,11 @@ export class EPUBParserImpl implements EPUBParser {
   private currentBaseDir: string = '';
   /** Cache of all parsed content documents, keyed by their path in the ZIP */
   private docCache: Map<string, Document> = new Map();
+  /** Sequential numbering for `epub:type="pagebreak"` markers, across the whole book */
+  private pageBreakCounter = 0;
 
   async parse(data: ArrayBuffer): Promise<Book> {
+    this.pageBreakCounter = 0;
     const zip = await this.loadZip(data);
     this.zip = zip;
     const containerDoc = await this.getContainerXml(zip);
@@ -670,7 +673,24 @@ export class EPUBParserImpl implements EPUBParser {
     return false;
   }
 
+  private isPageBreakElement(el: Element): boolean {
+    const epubType = el.getAttribute('epub:type') || el.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '';
+    if (epubType.includes('pagebreak')) {
+      return true;
+    }
+    return (el.getAttribute('role') || '') === 'doc-pagebreak';
+  }
+
   private elementToContentNode(el: Element, tagName: string): ContentNode | null {
+    // EPUB3/ARIA page-break markers (`epub:type="pagebreak"` /
+    // `role="doc-pagebreak"`) — see PageBreakNode's own doc comment in
+    // models/book.ts. Checked before OPAQUE_ELEMENTS since these are
+    // commonly authored as a bare <span>, which isn't in that list.
+    if (this.isPageBreakElement(el)) {
+      this.pageBreakCounter++;
+      return { type: 'page-break', pageNumber: this.pageBreakCounter };
+    }
+
     // Opaque elements
     if (OPAQUE_ELEMENTS.has(tagName)) {
       return this.createOpaqueNode(el, tagName);
