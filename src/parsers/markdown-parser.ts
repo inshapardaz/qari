@@ -31,6 +31,26 @@ import type {
 
 const md = new MarkdownIt();
 
+// Recognizes a `::pagebreak` line (the likhari editor's page-break marker —
+// see docs/markdown-dialect.md in that repo) as its own block, so it isn't
+// swallowed into an ordinary paragraph. Registered before 'paragraph' so it
+// gets first refusal on a line that would otherwise just start a paragraph.
+md.block.ruler.before('paragraph', 'page_break', (state, startLine, _endLine, silent) => {
+  const pos = state.bMarks[startLine] + state.tShift[startLine];
+  const max = state.eMarks[startLine];
+  const line = state.src.slice(pos, max).trim();
+  if (line !== '::pagebreak') {
+    return false;
+  }
+  if (silent) {
+    return true;
+  }
+  const token = state.push('page_break', '', 0);
+  token.map = [startLine, startLine + 1];
+  state.line = startLine + 1;
+  return true;
+});
+
 /**
  * Regex to match footnote definitions: [^id]: content
  * Captures: id, content (rest of line)
@@ -53,7 +73,11 @@ export class MarkdownParserImpl implements MarkdownParser {
 
     const tokens = md.parse(strippedContent, {});
     const title = extractTitle(tokens);
-    const chapters = buildChapters(tokens, title, footnoteDefinitions);
+    // Shared across the whole book so page numbers stay sequential across
+    // chapter boundaries, matching how a consumer like the api's EPUB
+    // export numbers the same `::pagebreak` markers.
+    const pageBreakCounter = { value: 0 };
+    const chapters = buildChapters(tokens, title, footnoteDefinitions, pageBreakCounter);
 
     const metadata: BookMetadata = {
       title: title || 'Untitled',
@@ -126,7 +150,7 @@ function hasH2Headings(tokens: Token[]): boolean {
  * with zero or one H1 keeps the original H1-title/H2-chapter behavior
  * unchanged, so existing single-H1 books aren't affected.
  */
-function buildChapters(tokens: Token[], bookTitle: string | null, footnoteDefinitions: Map<string, string>): Chapter[] {
+function buildChapters(tokens: Token[], bookTitle: string | null, footnoteDefinitions: Map<string, string>, pageBreakCounter: { value: number }): Chapter[] {
   // Shared counter across entire document for sequential footnote numbering
   const footnoteCounter = { value: 0 };
   const splitTag: 'h1' | 'h2' = countH1Headings(tokens) >= 2 ? 'h1' : 'h2';
@@ -136,7 +160,7 @@ function buildChapters(tokens: Token[], bookTitle: string | null, footnoteDefini
     // re-rendered as the chapter's opening heading (see `createChapter`'s
     // own comment on why a chapter's title heading is shown in its content,
     // not just carried as the `chapter.title` metadata field).
-    const content = parseContentNodes(tokens, true, footnoteDefinitions, footnoteCounter);
+    const content = parseContentNodes(tokens, true, footnoteDefinitions, footnoteCounter, pageBreakCounter);
     const resolvedTitle = bookTitle || 'Untitled';
     return [
       {
@@ -166,7 +190,7 @@ function buildChapters(tokens: Token[], bookTitle: string | null, footnoteDefini
     if (token.type === 'heading_open' && token.tag === splitTag) {
       // Save previous chapter if there was one
       if (currentChapterTitle !== null) {
-        chapters.push(createChapter(currentChapterTitle, currentChapterTitleInline, splitLevel, currentChapterTokens, chapterIndex, footnoteDefinitions, footnoteCounter));
+        chapters.push(createChapter(currentChapterTitle, currentChapterTitleInline, splitLevel, currentChapterTokens, chapterIndex, footnoteDefinitions, footnoteCounter, pageBreakCounter));
         chapterIndex++;
       }
 
@@ -198,7 +222,7 @@ function buildChapters(tokens: Token[], bookTitle: string | null, footnoteDefini
 
   // Push the last chapter
   if (currentChapterTitle !== null) {
-    chapters.push(createChapter(currentChapterTitle, currentChapterTitleInline, splitLevel, currentChapterTokens, chapterIndex, footnoteDefinitions, footnoteCounter));
+    chapters.push(createChapter(currentChapterTitle, currentChapterTitleInline, splitLevel, currentChapterTokens, chapterIndex, footnoteDefinitions, footnoteCounter, pageBreakCounter));
   }
 
   return chapters;
@@ -215,8 +239,8 @@ function buildChapters(tokens: Token[], bookTitle: string | null, footnoteDefini
  * italic, etc. — in the rendered heading; a plain-text fallback covers the
  * one caller (the single-chapter path) that only has the flattened string.
  */
-function createChapter(title: string, titleInline: Token[] | undefined, headingLevel: 1 | 2, tokens: Token[], order: number, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }): Chapter {
-  const content = parseContentNodes(tokens, false, footnoteDefinitions, footnoteCounter);
+function createChapter(title: string, titleInline: Token[] | undefined, headingLevel: 1 | 2, tokens: Token[], order: number, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }, pageBreakCounter: { value: number }): Chapter {
+  const content = parseContentNodes(tokens, false, footnoteDefinitions, footnoteCounter, pageBreakCounter);
   const titleChildren = titleInline && titleInline.length > 0
     ? parseInlineNodes(titleInline, footnoteDefinitions, footnoteCounter)
     : [{ type: 'text' as const, content: title }];
@@ -233,7 +257,7 @@ function createChapter(title: string, titleInline: Token[] | undefined, headingL
  * Parses a list of tokens into ContentNode[].
  * If skipH1 is true, H1 headings are excluded.
  */
-function parseContentNodes(tokens: Token[], skipH1: boolean, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }): ContentNode[] {
+function parseContentNodes(tokens: Token[], skipH1: boolean, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }, pageBreakCounter: { value: number }): ContentNode[] {
   const nodes: ContentNode[] = [];
   let i = 0;
 
@@ -243,6 +267,15 @@ function parseContentNodes(tokens: Token[], skipH1: boolean, footnoteDefinitions
     // Skip H1 if requested
     if (skipH1 && token.type === 'heading_open' && token.tag === 'h1') {
       i += 3; // heading_open, inline, heading_close
+      continue;
+    }
+
+    // `::pagebreak` marker — see PageBreakNode's own doc comment in
+    // models/book.ts for the numbering/rendering contract.
+    if (token.type === 'page_break') {
+      pageBreakCounter.value++;
+      nodes.push({ type: 'page-break', pageNumber: pageBreakCounter.value });
+      i++;
       continue;
     }
 
@@ -302,7 +335,7 @@ function parseContentNodes(tokens: Token[], skipH1: boolean, footnoteDefinitions
 
     // Ordered lists
     if (token.type === 'ordered_list_open') {
-      const { node, endIndex } = parseList(tokens, i, true, footnoteDefinitions, footnoteCounter);
+      const { node, endIndex } = parseList(tokens, i, true, footnoteDefinitions, footnoteCounter, pageBreakCounter);
       nodes.push(node);
       i = endIndex + 1;
       continue;
@@ -310,7 +343,7 @@ function parseContentNodes(tokens: Token[], skipH1: boolean, footnoteDefinitions
 
     // Unordered lists
     if (token.type === 'bullet_list_open') {
-      const { node, endIndex } = parseList(tokens, i, false, footnoteDefinitions, footnoteCounter);
+      const { node, endIndex } = parseList(tokens, i, false, footnoteDefinitions, footnoteCounter, pageBreakCounter);
       nodes.push(node);
       i = endIndex + 1;
       continue;
@@ -343,14 +376,14 @@ function tryExtractImage(children: Token[]): ImageNode | null {
 /**
  * Parses a list (ordered or unordered) from tokens starting at the list_open token.
  */
-function parseList(tokens: Token[], startIndex: number, ordered: boolean, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }): { node: ListNode; endIndex: number } {
+function parseList(tokens: Token[], startIndex: number, ordered: boolean, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }, pageBreakCounter: { value: number }): { node: ListNode; endIndex: number } {
   const closeType = ordered ? 'ordered_list_close' : 'bullet_list_close';
   const items: ListItem[] = [];
   let i = startIndex + 1; // skip list_open
 
   while (i < tokens.length && tokens[i].type !== closeType) {
     if (tokens[i].type === 'list_item_open') {
-      const { item, endIndex } = parseListItem(tokens, i, footnoteDefinitions, footnoteCounter);
+      const { item, endIndex } = parseListItem(tokens, i, footnoteDefinitions, footnoteCounter, pageBreakCounter);
       items.push(item);
       i = endIndex + 1;
     } else {
@@ -368,7 +401,7 @@ function parseList(tokens: Token[], startIndex: number, ordered: boolean, footno
  * Parses a single list item from tokens.
  * Uses nesting depth tracking to handle nested lists within list items.
  */
-function parseListItem(tokens: Token[], startIndex: number, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }): { item: ListItem; endIndex: number } {
+function parseListItem(tokens: Token[], startIndex: number, footnoteDefinitions: Map<string, string>, footnoteCounter: { value: number }, pageBreakCounter: { value: number }): { item: ListItem; endIndex: number } {
   let i = startIndex + 1; // skip list_item_open
   const itemTokens: Token[] = [];
   let depth = 1; // track nesting depth (started at 1 for the opening list_item_open)
@@ -387,7 +420,7 @@ function parseListItem(tokens: Token[], startIndex: number, footnoteDefinitions:
     i++;
   }
 
-  const children = parseContentNodes(itemTokens, false, footnoteDefinitions, footnoteCounter);
+  const children = parseContentNodes(itemTokens, false, footnoteDefinitions, footnoteCounter, pageBreakCounter);
   return {
     item: { children },
     endIndex: i, // points to list_item_close

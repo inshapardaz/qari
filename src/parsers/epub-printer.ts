@@ -134,7 +134,7 @@ export class EPUBPrinterImpl implements Pick<PrettyPrinter, 'toEpub'> {
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
 <head>
   <title>${this.escapeXml(chapter.title)}</title>
 </head>
@@ -158,6 +158,11 @@ export class EPUBPrinterImpl implements Pick<PrettyPrinter, 'toEpub'> {
         return this.renderList(node);
       case 'opaque':
         return this.renderOpaque(node);
+      case 'page-break':
+        // EPUB3/ARIA standard for a page break with no visible presence
+        // that must not interrupt reflow, but is still countable — see
+        // PageBreakNode's own doc comment in models/book.ts.
+        return `<span epub:type="pagebreak" role="doc-pagebreak" id="page${node.pageNumber}" aria-label="${node.pageNumber}" title="${node.pageNumber}"/>`;
       default:
         return '';
     }

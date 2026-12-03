@@ -61,7 +61,36 @@ export function extractContentNodeText(node: ContentNode): string {
         .join('');
     case 'opaque':
       return node.rawContent;
+    case 'page-break':
+      return '';
   }
+}
+
+/**
+ * Collects the sequential page numbers of every `::pagebreak` marker
+ * (PageBreakNode — see its own doc comment in models/book.ts) in a chapter,
+ * in document order. This is independent of, and does not affect, this
+ * navigator's own measured/columnar page count (`getTotalPagesInChapter`) —
+ * it only exposes the source document's own page identity, e.g. for a UI
+ * that wants to show "source page N" alongside the reader's own pagination.
+ */
+export function getChapterPageBreaks(chapter: Chapter): number[] {
+  const pageNumbers: number[] = [];
+  const visit = (node: ContentNode): void => {
+    if (node.type === 'page-break') {
+      pageNumbers.push(node.pageNumber);
+    } else if (node.type === 'list') {
+      for (const item of node.items) {
+        for (const child of item.children) {
+          visit(child);
+        }
+      }
+    }
+  };
+  for (const node of chapter.content) {
+    visit(node);
+  }
+  return pageNumbers;
 }
 
 /**

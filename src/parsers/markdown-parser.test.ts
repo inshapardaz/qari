@@ -356,4 +356,42 @@ function hello() {
       expect(italicSpan).toBeDefined();
     });
   });
+
+  describe('page breaks', () => {
+    it('parses a ::pagebreak line into a PageBreakNode', () => {
+      const md = '# Title\n\n## Chapter\n\nFirst page.\n\n::pagebreak\n\nSecond page.';
+      const book = parser.parse(md);
+      const nodes = book.chapters[0].content;
+      const pageBreak = nodes.find(n => n.type === 'page-break');
+      expect(pageBreak).toBeDefined();
+      expect(pageBreak).toEqual({ type: 'page-break', pageNumber: 1 });
+    });
+
+    it('does not swallow a ::pagebreak line into the surrounding paragraphs', () => {
+      const md = '## Chapter\n\nFirst page.\n\n::pagebreak\n\nSecond page.';
+      const book = parser.parse(md);
+      const nodes = book.chapters[0].content;
+      const paragraphs = nodes.filter(n => n.type === 'paragraph') as ParagraphNode[];
+      expect(paragraphs).toHaveLength(2);
+      expect(paragraphs.every(p => p.children.every(c => c.type !== 'text' || !c.content.includes('pagebreak')))).toBe(true);
+    });
+
+    it('numbers multiple page breaks sequentially across the whole book', () => {
+      const md = '# Title\n\n## Chapter 1\n\nA.\n\n::pagebreak\n\nB.\n\n## Chapter 2\n\nC.\n\n::pagebreak\n\nD.';
+      const book = parser.parse(md);
+      const firstBreak = book.chapters[0].content.find(n => n.type === 'page-break');
+      const secondBreak = book.chapters[1].content.find(n => n.type === 'page-break');
+      expect(firstBreak).toEqual({ type: 'page-break', pageNumber: 1 });
+      expect(secondBreak).toEqual({ type: 'page-break', pageNumber: 2 });
+    });
+
+    it('recognizes ::pagebreak inside a list item', () => {
+      const md = '## Chapter\n\n- Item one\n\n  ::pagebreak\n\n- Item two';
+      const book = parser.parse(md);
+      const list = book.chapters[0].content.find(n => n.type === 'list') as ListNode;
+      expect(list).toBeDefined();
+      const firstItem = list.items[0];
+      expect(firstItem.children.some(c => c.type === 'page-break')).toBe(true);
+    });
+  });
 });

@@ -276,4 +276,20 @@ describe('MarkdownPrinterImpl', () => {
     const md = printer.toMarkdown(book);
     expect(md.endsWith('\n')).toBe(true);
   });
+
+  it('renders a PageBreakNode as ::pagebreak', () => {
+    const book: Book = {
+      metadata: { title: 'T' },
+      chapters: [{
+        id: 'ch-0', title: 'Ch', order: 0,
+        content: [
+          { type: 'paragraph', children: [{ type: 'text', content: 'A' }] },
+          { type: 'page-break', pageNumber: 1 },
+          { type: 'paragraph', children: [{ type: 'text', content: 'B' }] },
+        ],
+      }],
+    };
+    const md = printer.toMarkdown(book);
+    expect(md).toContain('::pagebreak');
+  });
 });
