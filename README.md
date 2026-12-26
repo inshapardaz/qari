@@ -758,6 +758,7 @@ When set to `"auto"`, the reader detects direction by analyzing character freque
 | `direction` | `'ltr' \| 'rtl' \| 'auto'` | `'auto'` | Text direction override |
 | `enableBookmarks` | `boolean` | `true` | Show/hide bookmark panel |
 | `enableSearch` | `boolean` | `true` | Show/hide the chapter drawer's in-book Search tab (not available for PDF sources) |
+| `enableChapterList` | `boolean` | `true` | Show/hide the chapter drawer's Chapters tab — useful when a host app feeds in one chapter/document at a time and handles chapter-to-chapter navigation itself. The ☰ button and drawer are hidden entirely once this and `enableBookmarks`/`enableNotes`/`enableSearch` are all disabled |
 | `showCloseButton` | `boolean` | `false` | Show a close button in the header |
 | `bookmarks` | `Bookmark[]` | `undefined` | Controlled bookmarks array |
 | `bookmarkStore` | `BookmarkStoreInterface` | localStorage | Custom bookmark persistence |
