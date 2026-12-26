@@ -219,6 +219,16 @@ export interface ReaderProps {
   /** Enable or disable in-book search (chapter drawer's Search tab). Defaults to true. */
   enableSearch?: boolean;
   /**
+   * Enable or disable the chapter list (the ☰ chapter drawer's own Chapters
+   * tab) — useful when a host app feeds in a single chapter/document at a
+   * time and already handles chapter-to-chapter navigation itself, so the
+   * in-reader chapter list would otherwise just show one meaningless entry.
+   * When this and `enableBookmarks`/`enableNotes`/`enableSearch` (or their
+   * PDF-forced equivalents) are all disabled, the ☰ button and its drawer
+   * are hidden entirely rather than shown empty. Defaults to true.
+   */
+  enableChapterList?: boolean;
+  /**
    * Blocks copying out of the book content — the copy/cut clipboard events
    * are prevented, regardless of how a copy is triggered (keyboard
    * shortcut, the browser's own right-click "Copy", or programmatically).
@@ -1073,6 +1083,7 @@ export const Reader: React.FC<ReaderProps> = ({
   enableBookmarks = true,
   enableNotes = true,
   enableSearch = true,
+  enableChapterList = true,
   readOnly = false,
   blockDevTools = false,
   enableProgressTracking = true,
@@ -1185,8 +1196,12 @@ export const Reader: React.FC<ReaderProps> = ({
   // avoids that race.
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
   // Which tab of the chapter drawer (see the ☰ button below) is active —
-  // chapters is the default, matching it being the first/leftmost tab.
-  const [chapterDrawerTab, setChapterDrawerTab] = useState<'chapters' | 'bookmarks' | 'notes' | 'search'>('chapters');
+  // chapters is the default, matching it being the first/leftmost tab, but
+  // falls through to the first tab actually enabled when a host app has
+  // disabled it (see `enableChapterList`).
+  const [chapterDrawerTab, setChapterDrawerTab] = useState<'chapters' | 'bookmarks' | 'notes' | 'search'>(
+    enableChapterList ? 'chapters' : enableBookmarks ? 'bookmarks' : enableNotes ? 'notes' : 'search'
+  );
   // Lifted out of SearchPanel (rather than kept as its own local state)
   // specifically so it survives the chapter drawer closing/reopening — the
   // drawer's content unmounts when closed (e.g. right after clicking a
@@ -3316,6 +3331,11 @@ export const Reader: React.FC<ReaderProps> = ({
   // Search tab/panel rather than showing one that can never find anything.
   const searchEnabled = enableSearch && !isPdfBook;
 
+  // Whether the chapter drawer has anything to show at all — if a host app
+  // has turned every one of its tabs off (see `enableChapterList`), the ☰
+  // button and the drawer itself are hidden rather than opening empty.
+  const chapterDrawerVisible = enableChapterList || enableBookmarks || notesEnabled || searchEnabled;
+
   // Overall progress across the whole book
   const overallProgress = (() => {
     if (!state.book || state.book.chapters.length === 0) return 0;
@@ -3882,7 +3902,11 @@ export const Reader: React.FC<ReaderProps> = ({
                     the root, which makes the reader's own box the containing
                     block for the drawer's portaled fixed-position overlay
                     and panel), with the book's details on top and the
-                    chapters/bookmarks/notes lists below as tabs. */}
+                    chapters/bookmarks/notes lists below as tabs. Hidden
+                    entirely when every one of those tabs is disabled (see
+                    `chapterDrawerVisible`). */}
+                {chapterDrawerVisible && (
+                <>
                 <ActionIcon
                   variant={chapterMenuOpen ? 'filled' : 'transparent'}
                   size={headerIconSize}
@@ -4040,9 +4064,11 @@ export const Reader: React.FC<ReaderProps> = ({
                             '--tab-border-color': 'var(--reader-border, #e0e0e0)',
                           } as React.CSSProperties}
                         >
-                          <Tabs.Tab value="chapters" aria-label={t.chaptersTitle}>
-                            <ChaptersIcon size="1.2em" />
-                          </Tabs.Tab>
+                          {enableChapterList && (
+                            <Tabs.Tab value="chapters" aria-label={t.chaptersTitle}>
+                              <ChaptersIcon size="1.2em" />
+                            </Tabs.Tab>
+                          )}
                           {enableBookmarks && (
                             <Tabs.Tab value="bookmarks" aria-label={t.bookmarks}>
                               <BookmarkIcon size="1.2em" />
@@ -4060,6 +4086,7 @@ export const Reader: React.FC<ReaderProps> = ({
                           )}
                         </Tabs.List>
 
+                        {enableChapterList && (
                         <Tabs.Panel value="chapters" style={{ flex: 1, overflowY: 'auto' }} p="xs">
                           {chapterMenuEntries.map((entry, i) => {
                             // This entry is active whenever currentChapterIdx
@@ -4108,6 +4135,7 @@ export const Reader: React.FC<ReaderProps> = ({
                             );
                           })}
                         </Tabs.Panel>
+                        )}
 
                         {enableBookmarks && (
                           <Tabs.Panel value="bookmarks" style={{ flex: 1, overflowY: 'auto' }} p="xs">
@@ -4182,6 +4210,8 @@ export const Reader: React.FC<ReaderProps> = ({
                     </Drawer.Body>
                   </Drawer.Content>
                 </Drawer.Root>
+                </>
+                )}
 
                 {/* Book title + status — replaces the old separate footer
                     bar (see `headerStatusLine`'s own comment): the book
