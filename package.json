@@ -1,6 +1,6 @@
 {
   "name": "@inshapardaz/qari",
-  "version": "0.2.30",
+  "version": "0.2.31",
   "description": "Universal Ebook Reader - Framework-agnostic ebook reading component",
   "repository": {
     "type": "git",
