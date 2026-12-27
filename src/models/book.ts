@@ -37,7 +37,8 @@ export type ContentNode =
   | ListNode
   | OpaqueNode // For unsupported EPUB elements
   | PdfPageNode
-  | PageBreakNode;
+  | PageBreakNode
+  | PoetryNode;
 
 export interface ParagraphNode {
   type: 'paragraph';
@@ -110,6 +111,52 @@ export interface PdfPageNode {
 export interface PageBreakNode {
   type: 'page-break';
   pageNumber: number;
+}
+
+/**
+ * A poetry block — one or more stanzas sharing one layout, from the likhari
+ * editor's `:::poetry{...}` Markdown directive (docs/markdown-dialect.md §5
+ * in that repo). `children` is kept flat and generic, exactly as the
+ * dialect's own import rule reads it (a `:::columns` child becomes a
+ * `PoetryColumnsChild`, a plain paragraph becomes a `PoetryLineChild`) —
+ * grouping that flat list into stanzas/rows for display is a rendering
+ * concern, not a parsing one (see `groupPoetryStanzas` in
+ * `parsers/poetry-layout.ts`).
+ */
+export type PoetryLayout = 'single' | 'two-column' | 'staggered' | 'musaddas' | 'mukhammas';
+export type PoetryScaleName = 'compact' | 'normal' | 'relaxed' | 'loose';
+export type PoetryStaggerGroup = 1 | 2;
+export type PoetryStanzaVariant = 'continuous' | 'split' | 'mixed';
+
+/** One misra (poetry line) as plain paragraph. */
+export interface PoetryLineChild {
+  type: 'line';
+  content: InlineNode[];
+}
+
+/** One `:::columns{count="1"|"2"}` row — a two-column couplet (`count: 2`,
+ * one misra per column) or a centered couplet/trailing line (`count: 1`,
+ * one column holding one or two misras). */
+export interface PoetryColumnsChild {
+  type: 'columns';
+  count: 1 | 2;
+  columns: InlineNode[][][]; // columns[i] = that column's lines, each line = inline content
+}
+
+export type PoetryChild = PoetryLineChild | PoetryColumnsChild;
+
+export interface PoetryNode {
+  type: 'poetry';
+  layout: PoetryLayout;
+  spacing: PoetryScaleName;
+  gutter: PoetryScaleName;
+  stagger: PoetryScaleName;
+  staggerGroup: PoetryStaggerGroup;
+  centerWidth: PoetryScaleName;
+  width?: number;
+  autoWidth?: boolean;
+  stanzaVariant: PoetryStanzaVariant;
+  children: PoetryChild[];
 }
 
 export type InlineNode =

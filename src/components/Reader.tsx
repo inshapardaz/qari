@@ -37,7 +37,16 @@ import {
 import type { MantineThemeOverride } from '@mantine/core';
 import { DEFAULT_MANTINE_THEME } from '../theme/mantine-theme';
 
-import type { Book, BookMetadata, ContentNode, InlineNode, FootnoteRefSpan, PdfPageNode } from '../models/book';
+import type { Book, BookMetadata, ContentNode, InlineNode, FootnoteRefSpan, PdfPageNode, PoetryNode, PoetryChild } from '../models/book';
+import {
+  groupPoetryStanzas,
+  POETRY_COUPLET_GAP,
+  POETRY_GUTTER_PX,
+  POETRY_STAGGER_WIDTH,
+  POETRY_CENTER_WIDTH,
+  POETRY_RULE,
+  SINGLE_COLUMN_SHAPED_LAYOUTS,
+} from '../parsers/poetry-layout';
 import type { Bookmark } from '../models/bookmark';
 import type { Note, NoteColor } from '../models/note';
 import type { ReadingProgressRecord } from '../models/progress';
@@ -569,6 +578,14 @@ function extractContentNodeText(node: ContentNode): string {
       return node.rawContent;
     case 'page-break':
       return '';
+    case 'poetry':
+      return node.children
+        .map((child) =>
+          child.type === 'line'
+            ? extractInlineText(child.content)
+            : child.columns.map((lines) => lines.map(extractInlineText).join('')).join('')
+        )
+        .join('');
   }
 }
 
@@ -767,7 +784,81 @@ function contentNodeToHtml(node: ContentNode): string {
       // height here or it would throw off the column-measurement this HTML
       // feeds (see the matching case in ContentNodeRenderer).
       return `<span aria-hidden="true" role="doc-pagebreak" aria-label="${node.pageNumber}" data-page-number="${node.pageNumber}" style="display:inline-block;width:0;height:0;overflow:hidden"></span>`;
+    case 'poetry':
+      return poetryNodeToHtml(node);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Poetry layout (shared shape between the measurement HTML above and the
+// real React render below) — see models/book.ts's own doc comment on
+// PoetryNode and docs/markdown-dialect.md §5 in the likhari repo for what
+// each layout/variant is meant to look like.
+// ---------------------------------------------------------------------------
+
+/** One `:::columns` row: two side-by-side misras (`count: 2`) or one
+ * centered column holding one or two misras (`count: 1`). */
+function poetryColumnsChildHtml(child: Extract<PoetryChild, { type: 'columns' }>, node: PoetryNode): string {
+  if (child.count === 1) {
+    const width = POETRY_CENTER_WIDTH[node.centerWidth];
+    const lines = child.columns[0]?.map((line) => `<div>${inlineNodesToHtml(line)}</div>`).join('') ?? '';
+    return `<div style="width:${width};margin:0 auto;text-align:center">${lines}</div>`;
+  }
+  const gutter = POETRY_GUTTER_PX[node.gutter];
+  const columns = child.columns
+    .map((lines) => `<div style="flex:1;min-width:0">${lines.map((line) => `<div>${inlineNodesToHtml(line)}</div>`).join('')}</div>`)
+    .join('');
+  return `<div style="display:flex;gap:${gutter}px">${columns}</div>`;
+}
+
+function poetryChildHtml(child: PoetryChild, node: PoetryNode): string {
+  return child.type === 'line'
+    ? `<div>${inlineNodesToHtml(child.content)}</div>`
+    : poetryColumnsChildHtml(child, node);
+}
+
+/** `split` adds a lighter secondary divider before a musaddas/mukhammas
+ * stanza's trailing 2 lines (4+2 / 3+2 — markdown-dialect.md §5.1.1),
+ * without changing the Markdown/model shape at all. */
+function poetryStanzaChildrenHtml(stanza: PoetryChild[], node: PoetryNode): string {
+  if (node.stanzaVariant === 'split' && (node.layout === 'musaddas' || node.layout === 'mukhammas') && stanza.length > 2) {
+    const splitAt = stanza.length - 2;
+    const head = stanza.slice(0, splitAt).map((c) => poetryChildHtml(c, node)).join('');
+    const tail = stanza.slice(splitAt).map((c) => poetryChildHtml(c, node)).join('');
+    return `${head}<div style="border-top:1px dashed rgba(138,136,128,0.5);margin-top:0.3em;padding-top:0.3em">${tail}</div>`;
+  }
+  return stanza.map((c) => poetryChildHtml(c, node)).join('');
+}
+
+/** `staggered`: alternates each group of `staggerGroup` stanzas to the
+ * start/end inline edge, at `stagger`'s width — logical `margin-inline-*`
+ * so it alternates towards the correct edge in both RTL and LTR. */
+function poetryStanzaStyle(node: PoetryNode, stanzaIndex: number): string {
+  if (node.layout !== 'staggered') return '';
+  const width = POETRY_STAGGER_WIDTH[node.stagger];
+  const groupIndex = Math.floor(stanzaIndex / node.staggerGroup);
+  const alignEnd = groupIndex % 2 === 1;
+  return `width:${width};${alignEnd ? 'margin-inline-start:auto' : 'margin-inline-end:auto'}`;
+}
+
+function poetryNodeToHtml(node: PoetryNode): string {
+  const stanzas = groupPoetryStanzas(node);
+  const gap = POETRY_COUPLET_GAP[node.spacing];
+  const rows = stanzas
+    .map((stanza, i) => {
+      const isLast = i === stanzas.length - 1;
+      const divider = isLast ? '' : `border-bottom:${POETRY_RULE};padding-bottom:${gap};margin-bottom:${gap};`;
+      const stagger = poetryStanzaStyle(node, i);
+      return `<div style="break-inside:avoid;${divider}${stagger}">${poetryStanzaChildrenHtml(stanza, node)}</div>`;
+    })
+    .join('');
+  const widthStyle =
+    node.autoWidth && SINGLE_COLUMN_SHAPED_LAYOUTS.has(node.layout)
+      ? 'width:fit-content;max-width:100%'
+      : node.width
+        ? `max-width:${node.width}px`
+        : 'max-width:100%';
+  return `<div style="${widthStyle};margin:0 auto">${rows}</div>`;
 }
 
 function inlineNodesToHtml(nodes: InlineNode[]): string {
@@ -1037,9 +1128,125 @@ const ContentNodeRenderer: React.FC<{ node: ContentNode; onImageClick?: (src: st
           style={{ display: 'inline-block', width: 0, height: 0, overflow: 'hidden' }}
         />
       );
+    case 'poetry':
+      return (
+        <PoetryNodeRenderer
+          node={node}
+          onImageClick={onImageClick}
+          onFootnoteClick={onFootnoteClick}
+          onLinkClick={onLinkClick}
+          invertImages={invertImages}
+        />
+      );
     default:
       return null;
   }
+};
+
+type PoetryInlineCallbacks = {
+  onImageClick?: (src: string, alt: string) => void;
+  onFootnoteClick?: (node: FootnoteRefSpan, e: React.MouseEvent) => void;
+  onLinkClick?: (href: string, e: React.MouseEvent) => void;
+  invertImages?: boolean;
+};
+
+const PoetryLineRenderer: React.FC<{ content: InlineNode[] } & PoetryInlineCallbacks> = ({ content, ...callbacks }) => (
+  <div>
+    {content.map((child, i) => (
+      <InlineNodeRenderer key={i} node={child} {...callbacks} />
+    ))}
+  </div>
+);
+
+const PoetryColumnsRenderer: React.FC<{ child: Extract<PoetryChild, { type: 'columns' }>; node: PoetryNode } & PoetryInlineCallbacks> = ({ child, node, ...callbacks }) => {
+  if (child.count === 1) {
+    return (
+      <div style={{ width: POETRY_CENTER_WIDTH[node.centerWidth], margin: '0 auto', textAlign: 'center' }}>
+        {(child.columns[0] ?? []).map((line, i) => (
+          <PoetryLineRenderer key={i} content={line} {...callbacks} />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', gap: `${POETRY_GUTTER_PX[node.gutter]}px` }}>
+      {child.columns.map((lines, i) => (
+        <div key={i} style={{ flex: 1, minWidth: 0 }}>
+          {lines.map((line, j) => (
+            <PoetryLineRenderer key={j} content={line} {...callbacks} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const PoetryChildRenderer: React.FC<{ child: PoetryChild; node: PoetryNode } & PoetryInlineCallbacks> = ({ child, node, ...callbacks }) =>
+  child.type === 'line' ? (
+    <PoetryLineRenderer content={child.content} {...callbacks} />
+  ) : (
+    <PoetryColumnsRenderer child={child} node={node} {...callbacks} />
+  );
+
+/** `split` adds a lighter secondary divider before a musaddas/mukhammas
+ * stanza's trailing 2 lines (4+2 / 3+2 — markdown-dialect.md §5.1.1 in the
+ * likhari repo), without changing the stanza's own children at all —
+ * mirrors `poetryStanzaChildrenHtml`'s HTML-string equivalent above. */
+const PoetryStanzaChildren: React.FC<{ stanza: PoetryChild[]; node: PoetryNode } & PoetryInlineCallbacks> = ({ stanza, node, ...callbacks }) => {
+  if (node.stanzaVariant === 'split' && (node.layout === 'musaddas' || node.layout === 'mukhammas') && stanza.length > 2) {
+    const splitAt = stanza.length - 2;
+    const head = stanza.slice(0, splitAt);
+    const tail = stanza.slice(splitAt);
+    return (
+      <>
+        {head.map((c, i) => <PoetryChildRenderer key={i} child={c} node={node} {...callbacks} />)}
+        <div style={{ borderTop: '1px dashed rgba(138,136,128,0.5)', marginTop: '0.3em', paddingTop: '0.3em' }}>
+          {tail.map((c, i) => <PoetryChildRenderer key={i} child={c} node={node} {...callbacks} />)}
+        </div>
+      </>
+    );
+  }
+  return <>{stanza.map((c, i) => <PoetryChildRenderer key={i} child={c} node={node} {...callbacks} />)}</>;
+};
+
+const PoetryNodeRenderer: React.FC<{ node: PoetryNode } & PoetryInlineCallbacks> = ({ node, ...callbacks }) => {
+  const stanzas = groupPoetryStanzas(node);
+  const gap = POETRY_COUPLET_GAP[node.spacing];
+  const widthStyle: React.CSSProperties =
+    node.autoWidth && SINGLE_COLUMN_SHAPED_LAYOUTS.has(node.layout)
+      ? { width: 'fit-content', maxWidth: '100%' }
+      : node.width
+        ? { maxWidth: `${node.width}px` }
+        : { maxWidth: '100%' };
+  return (
+    <div style={{ ...widthStyle, margin: '0 auto' }}>
+      {stanzas.map((stanza, i) => {
+        const isLast = i === stanzas.length - 1;
+        const staggerStyle = node.layout === 'staggered'
+          ? (() => {
+              const groupIndex = Math.floor(i / node.staggerGroup);
+              const alignEnd = groupIndex % 2 === 1;
+              const style: React.CSSProperties = { width: POETRY_STAGGER_WIDTH[node.stagger] };
+              if (alignEnd) style.marginInlineStart = 'auto';
+              else style.marginInlineEnd = 'auto';
+              return style;
+            })()
+          : {};
+        return (
+          <div
+            key={i}
+            style={{
+              breakInside: 'avoid',
+              ...(isLast ? {} : { borderBottom: POETRY_RULE, paddingBottom: gap, marginBottom: gap }),
+              ...staggerStyle,
+            }}
+          >
+            <PoetryStanzaChildren stanza={stanza} node={node} {...callbacks} />
+          </div>
+        );
+      })}
+    </div>
+  );
 };
 
 // ---------------------------------------------------------------------------
