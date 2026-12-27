@@ -64,28 +64,29 @@ function parseAttrs(raw: string | undefined): Record<string, string> {
  * children, balancing nested fences generically (any opening fence, at
  * any colon count, is closed by the next bare colon-fence once depth
  * returns to 0) — used both for a poetry block's own body and, recursively,
- * for a `:::columns`/`:::column` body inside it. */
+ * for a `:::columns`/`:::column` body inside it.
+ *
+ * Each non-blank line is its own paragraph/misra - the likhari editor's own
+ * Markdown export always separates misras with a blank line too (each is a
+ * separate paragraph node, and remark-stringify blank-line-separates
+ * sibling paragraphs), but poetry digitized/typed directly as plain text
+ * (one misra per line, see the digitise-scanned-book workflow) has no
+ * blank lines between misras at all - treating every physical line as a
+ * complete misra, blank line or not, renders both correctly. No real
+ * misra is expected to wrap across two physical lines without a blank
+ * line in between. */
 function parseBlocksFromLines(lines: string[]): RawBlock[] {
   const blocks: RawBlock[] = [];
-  let paraBuf: string[] = [];
   let i = 0;
-
-  const flushPara = () => {
-    const text = paraBuf.join('\n').trim();
-    if (text) blocks.push({ kind: 'para', text });
-    paraBuf = [];
-  };
 
   while (i < lines.length) {
     const line = lines[i];
     if (line.trim() === '') {
-      flushPara();
       i++;
       continue;
     }
     const open = FENCE_OPEN.exec(line);
     if (open) {
-      flushPara();
       const name = open[2];
       const attrs = parseAttrs(open[4]);
       const body: string[] = [];
@@ -112,10 +113,9 @@ function parseBlocksFromLines(lines: string[]): RawBlock[] {
       blocks.push({ kind: 'fence', name, attrs, body });
       continue;
     }
-    paraBuf.push(line);
+    blocks.push({ kind: 'para', text: line.trim() });
     i++;
   }
-  flushPara();
   return blocks;
 }
 

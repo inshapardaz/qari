@@ -153,6 +153,25 @@ describe('poetry directive extraction', () => {
     expect(lineText(node.children[2])).toBe('line five');
   });
 
+  it('parses misras with no blank line between them (digitized/typed poetry, not likhari-exported)', () => {
+    const md = [
+      '## Chapter',
+      '',
+      ':::poetry{layout="staggered" width="358"}',
+      'misra one',
+      'misra two',
+      'misra three',
+      'misra four',
+      ':::',
+    ].join('\n');
+    const node = parsePoetry(md);
+    expect(node.layout).toBe('staggered');
+    expect(node.children).toHaveLength(4);
+    expect(node.children.every((c) => c.type === 'line')).toBe(true);
+    expect(lineText(node.children[0])).toBe('misra one');
+    expect(lineText(node.children[3])).toBe('misra four');
+  });
+
   it('keeps inline formatting inside a misra', () => {
     const md = '## Chapter\n\n:::poetry{layout="single"}\n**bold** line\n\nplain line\n:::';
     const node = parsePoetry(md);

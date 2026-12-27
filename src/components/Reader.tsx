@@ -44,7 +44,6 @@ import {
   POETRY_GUTTER_PX,
   POETRY_STAGGER_WIDTH,
   POETRY_CENTER_WIDTH,
-  POETRY_RULE,
   SINGLE_COLUMN_SHAPED_LAYOUTS,
 } from '../parsers/poetry-layout';
 import type { Bookmark } from '../models/bookmark';
@@ -796,24 +795,34 @@ function contentNodeToHtml(node: ContentNode): string {
 // each layout/variant is meant to look like.
 // ---------------------------------------------------------------------------
 
+/** Misra lines are block-level and `text-align-last: justify` so a short
+ * line stretches (via inter-word spacing) to the same width as its stanza's
+ * longest line, rather than ending wherever its own text happens to run
+ * out — matching how couplets are set in print. */
+const POETRY_LINE_STYLE = 'text-align:justify;text-align-last:justify';
+
+function poetryLineHtml(line: InlineNode[]): string {
+  return `<div style="${POETRY_LINE_STYLE}">${inlineNodesToHtml(line)}</div>`;
+}
+
 /** One `:::columns` row: two side-by-side misras (`count: 2`) or one
  * centered column holding one or two misras (`count: 1`). */
 function poetryColumnsChildHtml(child: Extract<PoetryChild, { type: 'columns' }>, node: PoetryNode): string {
   if (child.count === 1) {
     const width = POETRY_CENTER_WIDTH[node.centerWidth];
-    const lines = child.columns[0]?.map((line) => `<div>${inlineNodesToHtml(line)}</div>`).join('') ?? '';
-    return `<div style="width:${width};margin:0 auto;text-align:center">${lines}</div>`;
+    const lines = child.columns[0]?.map(poetryLineHtml).join('') ?? '';
+    return `<div style="width:${width};margin:0 auto">${lines}</div>`;
   }
   const gutter = POETRY_GUTTER_PX[node.gutter];
   const columns = child.columns
-    .map((lines) => `<div style="flex:1;min-width:0">${lines.map((line) => `<div>${inlineNodesToHtml(line)}</div>`).join('')}</div>`)
+    .map((lines) => `<div style="flex:1;min-width:0">${lines.map(poetryLineHtml).join('')}</div>`)
     .join('');
   return `<div style="display:flex;gap:${gutter}px">${columns}</div>`;
 }
 
 function poetryChildHtml(child: PoetryChild, node: PoetryNode): string {
   return child.type === 'line'
-    ? `<div>${inlineNodesToHtml(child.content)}</div>`
+    ? poetryLineHtml(child.content)
     : poetryColumnsChildHtml(child, node);
 }
 
@@ -847,7 +856,7 @@ function poetryNodeToHtml(node: PoetryNode): string {
   const rows = stanzas
     .map((stanza, i) => {
       const isLast = i === stanzas.length - 1;
-      const divider = isLast ? '' : `border-bottom:${POETRY_RULE};padding-bottom:${gap};margin-bottom:${gap};`;
+      const divider = isLast ? '' : `padding-bottom:${gap};margin-bottom:${gap};`;
       const stagger = poetryStanzaStyle(node, i);
       return `<div style="break-inside:avoid;${divider}${stagger}">${poetryStanzaChildrenHtml(stanza, node)}</div>`;
     })
@@ -1150,8 +1159,13 @@ type PoetryInlineCallbacks = {
   invertImages?: boolean;
 };
 
+/** Misra lines are block-level and `textAlignLast: 'justify'` so a short
+ * line stretches (via inter-word spacing) to the same width as its stanza's
+ * longest line, rather than ending wherever its own text happens to run
+ * out — matching how couplets are set in print; mirrors `poetryLineHtml`'s
+ * HTML-string equivalent above. */
 const PoetryLineRenderer: React.FC<{ content: InlineNode[] } & PoetryInlineCallbacks> = ({ content, ...callbacks }) => (
-  <div>
+  <div style={{ textAlign: 'justify', textAlignLast: 'justify' }}>
     {content.map((child, i) => (
       <InlineNodeRenderer key={i} node={child} {...callbacks} />
     ))}
@@ -1161,7 +1175,7 @@ const PoetryLineRenderer: React.FC<{ content: InlineNode[] } & PoetryInlineCallb
 const PoetryColumnsRenderer: React.FC<{ child: Extract<PoetryChild, { type: 'columns' }>; node: PoetryNode } & PoetryInlineCallbacks> = ({ child, node, ...callbacks }) => {
   if (child.count === 1) {
     return (
-      <div style={{ width: POETRY_CENTER_WIDTH[node.centerWidth], margin: '0 auto', textAlign: 'center' }}>
+      <div style={{ width: POETRY_CENTER_WIDTH[node.centerWidth], margin: '0 auto' }}>
         {(child.columns[0] ?? []).map((line, i) => (
           <PoetryLineRenderer key={i} content={line} {...callbacks} />
         ))}
@@ -1237,7 +1251,7 @@ const PoetryNodeRenderer: React.FC<{ node: PoetryNode } & PoetryInlineCallbacks>
             key={i}
             style={{
               breakInside: 'avoid',
-              ...(isLast ? {} : { borderBottom: POETRY_RULE, paddingBottom: gap, marginBottom: gap }),
+              ...(isLast ? {} : { paddingBottom: gap, marginBottom: gap }),
               ...staggerStyle,
             }}
           >
