@@ -44,8 +44,6 @@ export const POETRY_CENTER_WIDTH: Record<PoetryScaleName, string> = {
   loose: '85%',
 };
 
-export const POETRY_RULE = '1px dashed #8a8880';
-
 /** The layouts that render as a flat single-column stack — the only ones
  * `autoWidth` applies to (a percentage width inside a fit-content parent is
  * circular, so `two-column`/`staggered` are excluded, mirroring likhari's

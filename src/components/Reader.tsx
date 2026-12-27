@@ -44,7 +44,6 @@ import {
   POETRY_GUTTER_PX,
   POETRY_STAGGER_WIDTH,
   POETRY_CENTER_WIDTH,
-  POETRY_RULE,
   SINGLE_COLUMN_SHAPED_LAYOUTS,
 } from '../parsers/poetry-layout';
 import type { Bookmark } from '../models/bookmark';
@@ -847,7 +846,7 @@ function poetryNodeToHtml(node: PoetryNode): string {
   const rows = stanzas
     .map((stanza, i) => {
       const isLast = i === stanzas.length - 1;
-      const divider = isLast ? '' : `border-bottom:${POETRY_RULE};padding-bottom:${gap};margin-bottom:${gap};`;
+      const divider = isLast ? '' : `padding-bottom:${gap};margin-bottom:${gap};`;
       const stagger = poetryStanzaStyle(node, i);
       return `<div style="break-inside:avoid;${divider}${stagger}">${poetryStanzaChildrenHtml(stanza, node)}</div>`;
     })
@@ -1237,7 +1236,7 @@ const PoetryNodeRenderer: React.FC<{ node: PoetryNode } & PoetryInlineCallbacks>
             key={i}
             style={{
               breakInside: 'avoid',
-              ...(isLast ? {} : { borderBottom: POETRY_RULE, paddingBottom: gap, marginBottom: gap }),
+              ...(isLast ? {} : { paddingBottom: gap, marginBottom: gap }),
               ...staggerStyle,
             }}
           >
