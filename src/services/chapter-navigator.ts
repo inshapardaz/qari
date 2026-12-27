@@ -63,6 +63,14 @@ export function extractContentNodeText(node: ContentNode): string {
       return node.rawContent;
     case 'page-break':
       return '';
+    case 'poetry':
+      return node.children
+        .map((child) =>
+          child.type === 'line'
+            ? extractInlineText(child.content)
+            : child.columns.map((lines) => lines.map(extractInlineText).join('\n')).join('\n')
+        )
+        .join('\n');
   }
 }
 
